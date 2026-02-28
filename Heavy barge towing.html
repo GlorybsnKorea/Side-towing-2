@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Heavy Barge Towing Simulator — Safe Tow Start Technique</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700;800&family=Inter:wght@400;500;600;700;800&display=swap');
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{min-height:100vh;background:linear-gradient(170deg,#020a14 0%,#081828 45%,#0c2240 100%);font-family:'Inter',sans-serif;color:#b8d0e0;overflow-x:hidden}
+  .header{text-align:center;padding:10px 16px 4px}
+  .header h1{font-size:18px;font-weight:800;background:linear-gradient(90deg,#40c0ff,#80e0ff);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+  .header p{font-size:10px;color:#4a7a9a;margin-top:2px;letter-spacing:1px;text-transform:uppercase}
+  .scenario-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;max-width:780px;margin:6px auto 8px;padding:0 12px}
+  .scenario-btn{background:rgba(15,35,55,0.7);border:1px solid #152535;border-radius:6px;padding:5px 4px;color:#4a7a90;font-size:10px;font-weight:500;cursor:pointer;transition:all .25s;text-align:center;line-height:1.2;font-family:'Inter',sans-serif}
+  .scenario-btn:hover{border-color:#5a4a2a;color:#d0a060}
+  .scenario-btn.active{background:linear-gradient(135deg,#3a2a10,#5a3a15);border-color:#e0a040;color:#ffc860;font-weight:700;box-shadow:0 0 14px rgba(224,160,64,0.15)}
+  .scenario-btn .num{font-size:13px;font-weight:800;display:block;margin-bottom:1px;font-family:'JetBrains Mono',monospace}
+  .sim-container{max-width:780px;margin:0 auto;background:rgba(6,16,28,0.85);border-radius:10px;border:1px solid #152a40;overflow:hidden;box-shadow:0 6px 30px rgba(0,0,0,0.5)}
+  .info-bar{padding:8px 16px;background:linear-gradient(90deg,rgba(50,30,10,0.35),rgba(60,40,15,0.25));border-bottom:1px solid #152a40;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px}
+  .info-bar .title{font-size:13px;font-weight:700;color:#e0a040}
+  .info-bar .desc{font-size:10px;color:#7a6a5a;margin-top:2px}
+  .tip-badge{background:rgba(60,180,230,0.1);border:1px solid rgba(60,180,230,0.25);border-radius:5px;padding:4px 10px;font-size:10px;color:#60c8e0;font-weight:600;max-width:340px}
+  .canvas-wrap{position:relative;background:#040e18}
+  #simCanvas{width:100%;display:block}
+  .speed-hud{position:absolute;top:8px;left:8px;background:rgba(6,14,24,0.92);border-radius:8px;border:1px solid #3a2a15;padding:6px 12px;min-width:85px;backdrop-filter:blur(8px)}
+  .speed-hud .label{font-size:8px;color:#7a6a4a;letter-spacing:2px;text-transform:uppercase}
+  .speed-hud .value{font-size:28px;font-weight:800;font-family:'JetBrains Mono',monospace;line-height:1;transition:color .3s}
+  .speed-hud .unit{font-size:10px;color:#7a6a4a}
+  .steer-hud{position:absolute;top:8px;right:8px;background:rgba(6,14,24,0.92);border-radius:8px;border:1px solid #1a3a2a;padding:6px 12px;min-width:85px;backdrop-filter:blur(8px)}
+  .steer-hud .label{font-size:8px;color:#4a7a6a;letter-spacing:2px;text-transform:uppercase}
+  .steer-hud .value{font-size:22px;font-weight:800;font-family:'JetBrains Mono',monospace;line-height:1;color:#40c8a0}
+  .steer-hud .unit{font-size:9px;color:#4a7a6a}
+  .controls-panel{padding:10px 16px;border-top:1px solid #152a40;background:rgba(6,12,22,0.92)}
+  .playback-row{display:flex;align-items:center;gap:8px}
+  .btn-play,.btn-reset{border:none;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s;font-family:'Inter',sans-serif}
+  .btn-play{width:38px;height:38px;font-size:16px;color:#fff;background:linear-gradient(135deg,#e0a040,#c08020);box-shadow:0 0 18px rgba(224,160,64,0.25)}
+  .btn-play.playing{background:linear-gradient(135deg,#e05050,#c03030);box-shadow:0 0 18px rgba(224,80,80,0.25)}
+  .btn-reset{width:32px;height:32px;font-size:14px;color:#9a8a60;background:rgba(40,30,15,0.8);border:1px solid #4a3a20}
+  .btn-reset:hover{color:#d0b060;border-color:#6a5a30}
+  .progress-track{flex:1;height:8px;background:#0a1520;border-radius:4px;cursor:pointer;position:relative}
+  .progress-fill{height:100%;background:linear-gradient(90deg,#40c0ff,#e0a040);border-radius:4px;transition:width .05s linear}
+  .phase-tick{position:absolute;top:-4px;width:2px;height:16px;background:#2a2a1a;border-radius:1px;transition:background .3s}
+  .phase-tick.passed{background:#e0a040}
+  .time-label{font-size:11px;color:#7a6a4a;font-family:'JetBrains Mono',monospace;min-width:72px;text-align:right}
+  .footer{text-align:center;padding:8px;font-size:9px;color:#1a3040}
+  @media(max-width:600px){.scenario-grid{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>Heavy Barge Towing Simulator</h1>
+  <p>Safe Tow Start for Heavy/Large Barges &bull; Gradual Steering &amp; RPM Control</p>
+</div>
+<div class="scenario-grid" id="scenarioGrid"></div>
+<div class="sim-container">
+  <div class="info-bar">
+    <div>
+      <div class="title" id="scenarioTitle"></div>
+      <div class="desc" id="scenarioDesc"></div>
+    </div>
+    <div class="tip-badge" id="tipBadge" style="display:none;"></div>
+  </div>
+  <div class="canvas-wrap">
+    <canvas id="simCanvas" width="780" height="480"></canvas>
+    <div class="speed-hud">
+      <div class="label">Speed</div>
+      <div class="value" id="speedVal">0.0</div>
+      <div class="unit">knots</div>
+    </div>
+    <div class="steer-hud">
+      <div class="label">Steering</div>
+      <div class="value" id="steerVal">AH 0</div>
+      <div class="unit">thrust angle</div>
+    </div>
+  </div>
+  <div class="controls-panel">
+    <div class="playback-row">
+      <button class="btn-play" id="btnPlay" onclick="togglePlay()">&#9654;</button>
+      <button class="btn-reset" onclick="resetSim()">&#8634;</button>
+      <div class="progress-track" id="progressTrack" onclick="seekProgress(event)">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+      <span class="time-label" id="timeLabel">0.0s / 15s</span>
+    </div>
+  </div>
+</div>
+<div class="footer">Based on Glory Lee's Heavy Barge Towing Guide &middot; 6 Phases &middot; Gradual Steering Method</div>
+
+<script>
+const scenarios=[
+  {id:1,title:"Phase 1: Preparation & Standby",shortTitle:"🔗 Prep",
+    description:"Safety checks complete. Towing gear connected: Bridle Chain → Delta Plate → Runner Rope → Towing Shackle → Towing Wire → Tugboat. All ropes submerged underwater.",
+    tip:"Runner Rope & Bridle Chain are fully submerged at this stage. Engine start and RPM set to 500.",
+    phases:[
+      {label:"Gear Check",P:"AH 0",S:"AH 0",RPM:0,speed:0,steer:"N 0",
+        tugX:0.78,tugY:0.50,bargeX:0.18,bargeY:0.50,wireLen:120,wireSag:50},
+      {label:"Engine Start",P:"AH 0",S:"AH 0",RPM:400,speed:0,steer:"N 0",
+        tugX:0.78,tugY:0.50,bargeX:0.18,bargeY:0.50,wireLen:120,wireSag:50},
+      {label:"RPM 500 Set",P:"AH 0",S:"AH 0",RPM:500,speed:0,steer:"N 0",
+        tugX:0.78,tugY:0.50,bargeX:0.18,bargeY:0.50,wireLen:120,wireSag:45}]},
+  {id:2,title:"Phase 2: Initial Tow Start",shortTitle:"⚡ Initial",
+    description:"RPM 500~550 FIXED. Steering AH 0~30. OBSERVE: Runner Rope Bridle Chain side rising from water at stern. If rising too fast → reduce steering angle. Too slow → increase to AH 30. Maintain until Bridle Chain is fully visible above water.",
+    tip:"💡 Extremely slow! Japanese top salvage company observed to take 1 HOUR for this phase. This is the SAFEST towing method.",
+    phases:[
+      {label:"AH 0→10",P:"AH 10",S:"AH 10",RPM:500,speed:0.1,steer:"AH 10",
+        tugX:0.78,tugY:0.50,bargeX:0.18,bargeY:0.50,wireLen:120,wireSag:38},
+      {label:"AH 10→20",P:"AH 20",S:"AH 20",RPM:500,speed:0.2,steer:"AH 20",
+        tugX:0.78,tugY:0.50,bargeX:0.18,bargeY:0.50,wireLen:120,wireSag:28},
+      {label:"AH 20→30",P:"AH 30",S:"AH 30",RPM:550,speed:0.3,steer:"AH 30",
+        tugX:0.79,tugY:0.50,bargeX:0.18,bargeY:0.50,wireLen:120,wireSag:18}]},
+  {id:3,title:"Phase 3: Slow Forward Towing",shortTitle:"🚢 Slow Fwd",
+    description:"RPM 500-550. Steering AH 30~60. Observe barge following tug's course.",
+    tip:null,
+    phases:[
+      {label:"AH 30~40",P:"AH 40",S:"AH 40",RPM:550,speed:1.5,steer:"AH 40",
+        tugX:0.80,tugY:0.50,bargeX:0.19,bargeY:0.50,wireLen:118,wireSag:14},
+      {label:"AH 40~50",P:"AH 50",S:"AH 50",RPM:550,speed:2.0,steer:"AH 50",
+        tugX:0.81,tugY:0.50,bargeX:0.20,bargeY:0.50,wireLen:116,wireSag:8},
+      {label:"AH 50~60",P:"AH 60",S:"AH 60",RPM:550,speed:2.5,steer:"AH 60",
+        tugX:0.82,tugY:0.50,bargeX:0.22,bargeY:0.50,wireLen:114,wireSag:4}]},
+  {id:4,title:"Phase 4: Increase Speed",shortTitle:"📈 Speed Up",
+    description:"Steering AH 60~90. Gradually raise RPM toward Full Speed.",
+    tip:null,
+    phases:[
+      {label:"AH 60~70",P:"AH 70",S:"AH 70",RPM:600,speed:3.5,steer:"AH 70",
+        tugX:0.82,tugY:0.50,bargeX:0.23,bargeY:0.50,wireLen:112,wireSag:4},
+      {label:"AH 70~80",P:"AH 80",S:"AH 80",RPM:650,speed:4.5,steer:"AH 80",
+        tugX:0.83,tugY:0.50,bargeX:0.25,bargeY:0.50,wireLen:110,wireSag:3},
+      {label:"AH 80~90",P:"AH 90",S:"AH 90",RPM:700,speed:5.5,steer:"AH 90",
+        tugX:0.83,tugY:0.50,bargeX:0.27,bargeY:0.50,wireLen:108,wireSag:2}]},
+  {id:5,title:"Phase 5: Normal Towing Speed",shortTitle:"✅ Cruising",
+    description:"Steering AH 90 SET. RPM Full Speed SET. Normal towing underway.",
+    tip:null,
+    phases:[
+      {label:"Full Ahead",P:"AH 90",S:"AH 90",RPM:700,speed:6,steer:"AH 90",
+        tugX:0.83,tugY:0.50,bargeX:0.28,bargeY:0.50,wireLen:106,wireSag:2},
+      {label:"Cruising",P:"AH 90",S:"AH 90",RPM:700,speed:7,steer:"AH 90",
+        tugX:0.84,tugY:0.50,bargeX:0.30,bargeY:0.50,wireLen:104,wireSag:1},
+      {label:"Steady",P:"AH 90",S:"AH 90",RPM:700,speed:7,steer:"AH 90",
+        tugX:0.84,tugY:0.50,bargeX:0.32,bargeY:0.50,wireLen:102,wireSag:1}]},
+  {id:6,title:"Phase 6: Deceleration & Stop",shortTitle:"🛑 Decel",
+    description:"Reduce RPM to 450-500. Steering AH 90 → AH 20~30. Slow to 1-2 kt.",
+    tip:"⚠ Large barge inertia! Start deceleration well in advance of destination.",
+    phases:[
+      {label:"RPM Down",P:"AH 90",S:"AH 90",RPM:550,speed:5,steer:"AH 90",
+        tugX:0.84,tugY:0.50,bargeX:0.32,bargeY:0.50,wireLen:104,wireSag:3},
+      {label:"Steer Down",P:"AH 50",S:"AH 50",RPM:500,speed:3,steer:"AH 50",
+        tugX:0.83,tugY:0.50,bargeX:0.31,bargeY:0.50,wireLen:108,wireSag:10},
+      {label:"Min Speed",P:"AH 25",S:"AH 25",RPM:450,speed:1.5,steer:"AH 25",
+        tugX:0.82,tugY:0.50,bargeX:0.30,bargeY:0.50,wireLen:112,wireSag:20}]}
+];
+
+let selected=0,playing=false,progress=0,animId=null,startTime=null;
+const DURATION=15000;
+const canvas=document.getElementById('simCanvas');
+const ctx=canvas.getContext('2d');
+let wakeTrail=[];const MAX_TRAIL=250;
+
+function lerp(a,b,t){return a+(b-a)*t;}
+
+function getInterpolated(){
+  const ph=scenarios[selected].phases,segLen=1/ph.length;
+  const segIdx=Math.min(Math.floor(progress/segLen),ph.length-1);
+  const segProg=Math.max(0,Math.min(1,(progress-segIdx*segLen)/segLen));
+  if(segIdx>=ph.length-1)return{...ph[ph.length-1],phaseIdx:ph.length-1};
+  const f=ph[segIdx],t=ph[segIdx+1];
+  return{
+    tugX:lerp(f.tugX,t.tugX,segProg),tugY:lerp(f.tugY,t.tugY,segProg),
+    bargeX:lerp(f.bargeX,t.bargeX,segProg),bargeY:lerp(f.bargeY,t.bargeY,segProg),
+    speed:lerp(f.speed,t.speed,segProg),RPM:segProg<0.5?f.RPM:t.RPM,
+    wireLen:lerp(f.wireLen,t.wireLen,segProg),wireSag:lerp(f.wireSag,t.wireSag,segProg),
+    P:segProg<0.5?f.P:t.P,S:segProg<0.5?f.S:t.S,
+    steer:segProg<0.5?f.steer:t.steer,
+    label:f.label,phaseIdx:segIdx};
+}
+
+/* ===== WATER ===== */
+function drawWater(w,h){
+  const g=ctx.createLinearGradient(0,0,0,h);
+  g.addColorStop(0,'#04101c');g.addColorStop(0.5,'#081e30');g.addColorStop(1,'#0a2440');
+  ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+  const t=Date.now()*0.0006;
+  for(let i=0;i<20;i++){
+    const y=12+i*(h/20),amp=2+Math.sin(t+i*0.5)*1;
+    ctx.strokeStyle=`rgba(40,100,150,${0.05+Math.sin(t+i*0.3)*0.02})`;
+    ctx.lineWidth=0.8;ctx.beginPath();ctx.moveTo(0,y);
+    for(let x=0;x<w;x+=3)ctx.lineTo(x,y+Math.sin(x*0.012+i*0.7+t*2)*amp);
+    ctx.stroke();
+  }
+}
+
+/* ===== DIRECTION ARROW ===== */
+function drawDirArrow(w,h,speed){
+  if(speed<0.1)return;
+  ctx.save();ctx.globalAlpha=0.4+Math.sin(Date.now()*0.002)*0.1;
+  const ax=w/2,ay=28,aLen=70;
+  ctx.strokeStyle='#40c0ff';ctx.lineWidth=2.5;
+  ctx.beginPath();ctx.moveTo(ax-aLen/2,ay);ctx.lineTo(ax+aLen/2,ay);ctx.stroke();
+  ctx.fillStyle='#40c0ff';
+  ctx.beginPath();ctx.moveTo(ax+aLen/2,ay-7);ctx.lineTo(ax+aLen/2+12,ay);ctx.lineTo(ax+aLen/2,ay+7);ctx.fill();
+  ctx.font='bold 11px Inter,sans-serif';ctx.textAlign='center';
+  ctx.fillText('TOWING DIRECTION →',ax,ay-12);
+  ctx.restore();
+}
+
+/* ===== BARGE ===== */
+function drawBarge(cx,cy){
+  const L=200,B=46,hL=L/2,hB=B/2;
+  ctx.save();ctx.translate(cx,cy);
+  ctx.beginPath();ctx.moveTo(-hL,-hB);ctx.lineTo(hL,-hB);ctx.lineTo(hL,hB);ctx.lineTo(-hL,hB);ctx.closePath();
+  ctx.fillStyle='rgba(120,125,130,0.6)';ctx.fill();
+  ctx.strokeStyle='#8a90a0';ctx.lineWidth=1.8;ctx.stroke();
+  const hs=-hL+25,he=hL-20,hw=(he-hs-15)/4,hh=B-22,hg=5;
+  ctx.strokeStyle='rgba(70,75,80,0.6)';ctx.lineWidth=1;
+  for(let i=0;i<4;i++){
+    const hx=hs+i*(hw+hg),hy=-hh/2;
+    ctx.strokeRect(hx,hy,hw,hh);
+    for(let r=1;r<3;r++){ctx.beginPath();ctx.moveTo(hx,hy+r*hh/3);ctx.lineTo(hx+hw,hy+r*hh/3);ctx.stroke();}
+    ctx.beginPath();ctx.moveTo(hx+hw/2,hy);ctx.lineTo(hx+hw/2,hy+hh);ctx.stroke();
+  }
+  ctx.strokeRect(-hL+3,-hB+4,12,B-8);
+  ctx.fillStyle='rgba(200,160,60,0.7)';
+  for(let i=0;i<4;i++){const bx=-hL+20+i*42;
+    ctx.beginPath();ctx.arc(bx,-hB+3,2,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.arc(bx,hB-3,2,0,Math.PI*2);ctx.fill();}
+  ctx.setLineDash([5,3]);ctx.strokeStyle='rgba(60,65,70,0.3)';ctx.lineWidth=0.8;
+  ctx.beginPath();ctx.moveTo(-hL+5,0);ctx.lineTo(hL-5,0);ctx.stroke();ctx.setLineDash([]);
+  ctx.restore();
+  ctx.save();ctx.font='bold 11px JetBrains Mono,monospace';ctx.textAlign='center';
+  ctx.fillStyle='#e88050';ctx.fillText('AFT',cx-hL-16,cy-hB-6);
+  ctx.fillStyle='#50c8ff';ctx.fillText('FORE',cx+hL+18,cy-hB-6);
+  ctx.restore();
+}
+
+/* ===== TUGBOAT ===== */
+function drawTugboat(px,py){
+  ctx.save();ctx.translate(px,py);
+  const L=64,B=22,hL=L/2,hB=B/2;
+  ctx.beginPath();ctx.moveTo(-hL,-hB);ctx.lineTo(hL-14,-hB);
+  ctx.quadraticCurveTo(hL+4,-hB,hL+4,0);ctx.quadraticCurveTo(hL+4,hB,hL-14,hB);
+  ctx.lineTo(-hL,hB);ctx.closePath();
+  ctx.fillStyle='rgba(230,160,80,0.75)';ctx.fill();ctx.strokeStyle='#c08040';ctx.lineWidth=1.5;ctx.stroke();
+  ctx.beginPath();ctx.moveTo(-hL+3,-hB+3);ctx.lineTo(hL-16,-hB+3);
+  ctx.quadraticCurveTo(hL,-hB+3,hL,0);ctx.quadraticCurveTo(hL,hB-3,hL-16,hB-3);
+  ctx.lineTo(-hL+3,hB-3);ctx.closePath();ctx.strokeStyle='rgba(200,140,60,0.4)';ctx.lineWidth=0.8;ctx.stroke();
+  ctx.fillStyle='rgba(200,130,50,0.6)';ctx.strokeStyle='#d0a050';ctx.lineWidth=1;
+  ctx.beginPath();ctx.roundRect(4,-7,16,14,2);ctx.fill();ctx.stroke();
+  ctx.strokeStyle='rgba(255,220,160,0.5)';ctx.lineWidth=0.8;
+  for(let i=0;i<3;i++)ctx.strokeRect(6+i*4,-5,3,4);
+  ctx.strokeStyle='#d0a050';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(12,-7);ctx.lineTo(12,-13);ctx.stroke();
+  ctx.beginPath();ctx.arc(12,-14,1.5,0,Math.PI*2);ctx.fillStyle='#f0c070';ctx.fill();
+  ctx.fillStyle='rgba(180,100,40,0.6)';ctx.fillRect(-6,-6,6,5);ctx.strokeRect(-6,-6,6,5);
+  ctx.fillStyle='#b0a060';ctx.fillRect(-6,-4,6,1.5);
+  ctx.fillStyle='rgba(200,140,60,0.5)';ctx.fillRect(-16,-5,9,10);ctx.strokeRect(-16,-5,9,10);
+  ctx.fillStyle='rgba(140,80,30,0.5)';
+  for(let i=0;i<3;i++){const fx=-10+i*12;
+    ctx.beginPath();ctx.ellipse(fx,-hB+1,3,1.5,0,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.ellipse(fx,hB-1,3,1.5,0,0,Math.PI*2);ctx.fill();}
+  ctx.restore();
+}
+
+/* ===== TOWING WIRE ===== */
+function drawTowingWire(tugPx,tugPy,bargePx,bargePy,wireLen,wireSag){
+  const bargeHalfL=100,tugHalfL=32;
+  const bfx=bargePx+bargeHalfL, bfy=bargePy;
+  const tsx=tugPx-tugHalfL, tsy=tugPy;
+  const t=Date.now()*0.001;
+  const wireStart=bfx+26, wireEnd=tsx;
+  const wmx=(wireStart+wireEnd)/2;
+
+  // ── WATER SURFACE LINE (reference) ──
+  ctx.save();
+  ctx.strokeStyle='rgba(40,160,220,0.2)';ctx.lineWidth=1;ctx.setLineDash([10,8]);
+  ctx.beginPath();ctx.moveTo(bfx-20,bfy);ctx.lineTo(wireEnd+20,bfy);ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.font='8px Inter,sans-serif';ctx.fillStyle='rgba(40,160,220,0.3)';ctx.textAlign='right';
+  ctx.fillText('— WATER LINE —',wireEnd+18,bfy-5);
+  ctx.restore();
+
+  // ── Bridle Chain (Y-shape from barge bow bollards to Delta Plate) ──
+  // Bridle chain sags underwater proportionally to wireSag
+  const bridleSag=Math.max(0,wireSag*0.7);
+  const bridleEndX=bfx+22, bridleEndY=bfy+bridleSag*0.3;
+  ctx.save();
+  // Port bridle
+  ctx.strokeStyle='#9a9080';ctx.lineWidth=2.5;ctx.setLineDash([4,3]);
+  ctx.beginPath();ctx.moveTo(bfx,bfy-8);
+  ctx.quadraticCurveTo(bfx+10,bfy-4+bridleSag*0.15,bridleEndX,bridleEndY);ctx.stroke();
+  // Stbd bridle
+  ctx.beginPath();ctx.moveTo(bfx,bfy+8);
+  ctx.quadraticCurveTo(bfx+10,bfy+4+bridleSag*0.15,bridleEndX,bridleEndY);ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // ── BRIDLE CHAIN label with observation indicator ──
+  if(wireSag>10){
+    ctx.save();
+    const bcLabelY=bfy+bridleSag*0.3;
+    // Observation arrow pointing to bridle chain area
+    ctx.strokeStyle='rgba(255,200,60,0.5)';ctx.lineWidth=1.5;
+    ctx.setLineDash([3,3]);
+    ctx.beginPath();ctx.moveTo(bfx+10,bfy-30);ctx.lineTo(bfx+10,bcLabelY-4);ctx.stroke();
+    ctx.setLineDash([]);
+    // Arrow tip
+    ctx.fillStyle='rgba(255,200,60,0.5)';
+    ctx.beginPath();ctx.moveTo(bfx+10,bcLabelY-3);ctx.lineTo(bfx+6,bcLabelY-9);ctx.lineTo(bfx+14,bcLabelY-9);ctx.fill();
+    // Label
+    ctx.font='bold 9px JetBrains Mono,monospace';ctx.textAlign='center';
+    if(wireSag>30){
+      ctx.fillStyle='rgba(100,160,220,0.7)';
+      ctx.fillText('BRIDLE CHAIN',bfx+10,bfy-36);
+      ctx.fillStyle='rgba(100,160,220,0.5)';ctx.font='8px Inter,sans-serif';
+      ctx.fillText('(submerged)',bfx+10,bfy-26);
+    }else if(wireSag>15){
+      const flash=0.5+Math.sin(Date.now()*0.005)*0.3;
+      ctx.globalAlpha=flash;
+      ctx.fillStyle='rgba(80,220,160,0.8)';
+      ctx.fillText('BRIDLE CHAIN',bfx+10,bfy-36);
+      ctx.fillStyle='rgba(80,220,160,0.6)';ctx.font='8px Inter,sans-serif';
+      ctx.fillText('↑ rising ↑',bfx+10,bfy-26);
+    }else{
+      ctx.fillStyle='rgba(80,255,160,0.8)';
+      ctx.fillText('BRIDLE CHAIN',bfx+10,bfy-36);
+      ctx.fillStyle='rgba(80,255,160,0.6)';ctx.font='8px Inter,sans-serif';
+      ctx.fillText('visible ✓',bfx+10,bfy-26);
+    }
+    ctx.restore();
+  }
+
+  // ── Delta Plate ──
+  ctx.save();ctx.fillStyle='#c0a040';ctx.strokeStyle='#a08030';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.moveTo(bridleEndX-2,bridleEndY-5);ctx.lineTo(bridleEndX+6,bridleEndY);ctx.lineTo(bridleEndX-2,bridleEndY+5);ctx.closePath();
+  ctx.fill();ctx.stroke();ctx.restore();
+
+  // ── Runner Rope + Towing Wire (catenary from delta plate to tug stern) ──
+  const ropeStartX=bridleEndX+6, ropeStartY=bridleEndY;
+  ctx.save();ctx.strokeStyle='#90a060';ctx.lineWidth=2;ctx.globalAlpha=0.7;
+  ctx.beginPath();ctx.moveTo(ropeStartX,ropeStartY);
+  ctx.quadraticCurveTo(wmx,bfy+wireSag,wireEnd,tsy);ctx.stroke();
+
+  // Towing shackle (circle at midpoint of wire)
+  const shX=wmx, shY=(ropeStartY+tsy)/2+wireSag*0.4;
+  ctx.globalAlpha=0.8;ctx.fillStyle='#b0a040';ctx.strokeStyle='#908030';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.arc(shX,shY,5,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.restore();
+
+  // ── Submerged area fill (blue tint below water line) ──
+  if(wireSag>8){
+    ctx.save();
+    ctx.fillStyle='rgba(30,100,170,0.08)';
+    ctx.beginPath();ctx.moveTo(ropeStartX,bfy);
+    ctx.quadraticCurveTo(wmx,bfy+wireSag,wireEnd,bfy);
+    ctx.lineTo(ropeStartX,bfy);ctx.fill();
+    ctx.restore();
+  }
+
+  // ── ROPE STATUS indicator (center of wire) ──
+  ctx.save();ctx.textAlign='center';
+  if(wireSag>35){
+    ctx.font='bold 11px JetBrains Mono,monospace';
+    ctx.fillStyle='rgba(60,140,200,0.6)';
+    ctx.fillText('RUNNER ROPE SUBMERGED',wmx,bfy+wireSag*0.55+10);
+    ctx.font='9px Inter,sans-serif';ctx.fillStyle='rgba(60,140,200,0.4)';
+    ctx.fillText('Wire deeply underwater — standby',wmx,bfy+wireSag*0.55+24);
+  }else if(wireSag>20){
+    const flash=0.5+Math.sin(Date.now()*0.005)*0.3;
+    ctx.globalAlpha=flash;
+    ctx.font='bold 11px JetBrains Mono,monospace';
+    ctx.fillStyle='rgba(60,220,140,0.7)';
+    ctx.fillText('ROPE RISING ↑',wmx,bfy+wireSag*0.55+10);
+    ctx.globalAlpha=1;
+    ctx.font='9px Inter,sans-serif';ctx.fillStyle='rgba(60,220,140,0.4)';
+    ctx.fillText('Observe speed — reduce AH if too fast!',wmx,bfy+wireSag*0.55+24);
+  }else if(wireSag>10){
+    const flash=0.6+Math.sin(Date.now()*0.004)*0.3;
+    ctx.globalAlpha=flash;
+    ctx.font='bold 11px JetBrains Mono,monospace';
+    ctx.fillStyle='rgba(80,240,160,0.7)';
+    ctx.fillText('BRIDLE CHAIN SURFACING ↑↑',wmx,bfy+wireSag*0.5+10);
+    ctx.globalAlpha=1;
+    ctx.font='9px Inter,sans-serif';ctx.fillStyle='rgba(80,240,160,0.4)';
+    ctx.fillText('Maintain current steering until fully visible',wmx,bfy+wireSag*0.5+24);
+  }else if(wireSag>3){
+    ctx.font='bold 11px JetBrains Mono,monospace';
+    ctx.fillStyle='rgba(80,255,160,0.7)';
+    ctx.fillText('ROPE VISIBLE ✓',wmx,bfy+wireSag+14);
+    ctx.font='9px Inter,sans-serif';ctx.fillStyle='rgba(80,255,160,0.4)';
+    ctx.fillText('Wire taut — ready to increase steering',wmx,bfy+wireSag+26);
+  }
+  ctx.restore();
+
+  // ── Component labels (small) ──
+  ctx.save();ctx.font='8px Inter,sans-serif';ctx.textAlign='center';
+  ctx.fillStyle='rgba(160,140,80,0.35)';
+  ctx.fillText('RUNNER ROPE',(ropeStartX+wmx)/2,bfy-14);
+  ctx.fillText('TOWING WIRE',(wmx+wireEnd)/2,bfy-14);
+  ctx.restore();
+}
+
+/* ===== PROPELLER WASH ===== */
+function getPortNozzle(lv,st){return((270-lv-st)%360+360)%360;}
+function getStbdNozzle(lv,st){return((90+lv-st)%360+360)%360;}
+
+function drawPropWash(px,py,cur){
+  const rad=0; // tug heading 0° (facing right)
+  const D=Math.PI/180;
+  const isAP=cur.P.startsWith('AS'),isAS=cur.S.startsWith('AS');
+  const pN=parseInt(cur.P.replace(/[A-Z\s]/g,''))||0;
+  const sN=parseInt(cur.S.replace(/[A-Z\s]/g,''))||0;
+  if(pN===0&&sN===0)return;
+
+  const sternX=-30,portY=-7,stbdY=7;
+  const ppx=px+sternX,ppy=py+portY;
+  const spx=px+sternX,spy=py+stbdY;
+  const t=Date.now()*0.003;
+  const rpmFactor=Math.max(0.3,(cur.RPM-200)/500);
+  const pLv=isAP?-pN:pN;
+  const sLv=isAS?-sN:sN;
+
+  if(pN>0){
+    const nozGauge=getPortNozzle(pLv,0);
+    const washAngle=nozGauge*D;
+    drawThrustStream(ppx,ppy,washAngle,pN/90*rpmFactor,t);
+    ctx.save();ctx.globalAlpha=0.5;ctx.font='bold 9px JetBrains Mono,monospace';
+    ctx.fillStyle='#d06060';ctx.textAlign='center';ctx.fillText('PORT',ppx,ppy-12);ctx.restore();
+  }
+  if(sN>0){
+    const nozGauge=getStbdNozzle(sLv,0);
+    const washAngle=nozGauge*D;
+    drawThrustStream(spx,spy,washAngle,sN/90*rpmFactor,t+1.5);
+    ctx.save();ctx.globalAlpha=0.5;ctx.font='bold 9px JetBrains Mono,monospace';
+    ctx.fillStyle='#30b060';ctx.textAlign='center';ctx.fillText('STBD',spx,spy+18);ctx.restore();
+  }
+}
+
+function drawThrustStream(ox,oy,angle,intensity,tOff){
+  ctx.save();
+  const cW=Math.cos(angle),sW=Math.sin(angle);
+  const maxLen=35+intensity*90;
+  const count=Math.floor(18+intensity*32);
+  for(let i=0;i<count;i++){
+    const prog=i/count,dist=prog*maxLen;
+    ctx.globalAlpha=(1-prog*0.55)*0.65*intensity;ctx.fillStyle='#30d0ff';
+    ctx.beginPath();ctx.arc(ox+cW*dist,oy+sW*dist,2.8+(1-prog)*2.2,0,Math.PI*2);ctx.fill();
+  }
+  for(let s=-1;s<=1;s+=2){
+    for(let i=0;i<count*0.5;i++){
+      const prog=i/(count*0.5),dist=prog*maxLen*0.85,offset=(1.5+intensity*3)*s;
+      ctx.globalAlpha=(1-prog)*0.2*intensity;ctx.fillStyle='#60e8ff';
+      ctx.beginPath();ctx.arc(ox+cW*dist-sW*offset,oy+sW*dist+cW*offset,1,0,Math.PI*2);ctx.fill();
+    }
+  }
+  ctx.globalAlpha=0.55*intensity;
+  const grd=ctx.createRadialGradient(ox,oy,0,ox,oy,5+intensity*4);
+  grd.addColorStop(0,'rgba(160,255,255,0.6)');grd.addColorStop(1,'rgba(60,200,255,0)');
+  ctx.fillStyle=grd;ctx.beginPath();ctx.arc(ox,oy,5+intensity*4,0,Math.PI*2);ctx.fill();
+  ctx.globalAlpha=0.4*intensity;ctx.strokeStyle='#50e0ff';ctx.lineWidth=1.5;ctx.setLineDash([6,5]);
+  ctx.beginPath();ctx.moveTo(ox,oy);ctx.lineTo(ox+cW*maxLen*0.9,oy+sW*maxLen*0.9);ctx.stroke();ctx.setLineDash([]);
+  const ax=ox+cW*maxLen*0.9,ay=oy+sW*maxLen*0.9;
+  ctx.fillStyle='#50e0ff';ctx.globalAlpha=0.35*intensity;
+  ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(ax-cW*6+sW*4,ay-sW*6-cW*4);ctx.lineTo(ax-cW*6-sW*4,ay-sW*6+cW*4);ctx.closePath();ctx.fill();
+  ctx.restore();
+}
+
+/* ===== INFO CARD ===== */
+function drawInfoCard(px,py,cur){
+  const cardW=130,cardH=64,pad=6,lineH=12;
+  const cx=Math.max(4,Math.min(canvas.width-cardW-4,px-cardW/2));
+  const cy=Math.max(4,Math.min(canvas.height-cardH-4,py-75-cardH));
+  ctx.save();ctx.globalAlpha=0.88;ctx.fillStyle='#060e18';ctx.strokeStyle='#6a4a2a';ctx.lineWidth=1;
+  ctx.beginPath();ctx.roundRect(cx,cy,cardW,cardH,5);ctx.fill();ctx.stroke();ctx.globalAlpha=1;
+  ctx.strokeStyle='rgba(200,140,60,0.3)';ctx.lineWidth=1;ctx.setLineDash([3,3]);
+  ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(cx+cardW/2,cy+cardH);ctx.stroke();ctx.setLineDash([]);
+  const tx=cx+pad;let ty=cy+pad+9;
+  ctx.font='bold 10px JetBrains Mono,monospace';ctx.textAlign='left';
+  ctx.fillStyle='#6a8a9a';ctx.fillText('P:',tx,ty);ctx.fillStyle='#3ee8a0';ctx.fillText(cur.P,tx+14,ty);
+  ctx.fillStyle='#6a8a9a';ctx.fillText('S:',tx+62,ty);ctx.fillStyle='#3ee8a0';ctx.fillText(cur.S,tx+74,ty);
+  ty+=lineH+2;
+  ctx.fillStyle='#6a8a9a';ctx.fillText('STR:',tx,ty);ctx.fillStyle='#40c8e0';ctx.fillText(cur.steer,tx+28,ty);
+  ty+=lineH+2;
+  ctx.fillStyle='#6a8a9a';ctx.fillText('RPM:',tx,ty);ctx.fillStyle='#e8c840';ctx.fillText(Math.round(cur.RPM)+'',tx+32,ty);
+  const spC=cur.speed>5?'#e8a050':cur.speed>2?'#50c8e8':'#3ee8a0';
+  ctx.fillStyle='#6a8a9a';ctx.fillText('SPD:',tx+65,ty);ctx.fillStyle=spC;ctx.fillText(cur.speed.toFixed(1)+'kt',tx+93,ty);
+  ty+=lineH+2;
+  ctx.restore();
+}
+
+/* ===== PHASE MARKERS ===== */
+function drawPhaseMarkers(phases,w,h,ci){
+  phases.forEach((p,i)=>{
+    const px=p.tugX*w,py=p.tugY*h-40,a=i===ci;
+    ctx.beginPath();ctx.arc(px,py,a?6:4,0,Math.PI*2);
+    ctx.fillStyle=a?'rgba(64,192,255,0.2)':'rgba(64,192,255,0.06)';ctx.fill();
+    ctx.strokeStyle=a?'#40c0ff':'#1a3040';ctx.lineWidth=1;ctx.stroke();
+    ctx.font='bold 9px Inter,sans-serif';ctx.fillStyle=a?'#80e0ff':'#3a5a6a';ctx.textAlign='center';
+    ctx.fillText(p.label,px,py-14);
+  });
+}
+
+/* ===== MAIN DRAW ===== */
+function draw(){
+  const w=canvas.width,h=canvas.height,sc=scenarios[selected],cur=getInterpolated();
+  drawWater(w,h);
+  drawDirArrow(w,h,cur.speed);
+
+  // Wake trail
+  const tx=cur.tugX*w,ty=cur.tugY*h;
+  if(wakeTrail.length>1){
+    ctx.save();
+    for(let i=1;i<wakeTrail.length;i++){
+      ctx.globalAlpha=(i/wakeTrail.length)*0.3;ctx.strokeStyle='#e8a040';
+      ctx.lineWidth=1+(i/wakeTrail.length)*1.5;
+      ctx.beginPath();ctx.moveTo(wakeTrail[i-1].x,wakeTrail[i-1].y);
+      ctx.lineTo(wakeTrail[i].x,wakeTrail[i].y);ctx.stroke();
+    }ctx.restore();
+  }
+  if(wakeTrail.length===0||Math.hypot(tx-wakeTrail[wakeTrail.length-1].x,ty-wakeTrail[wakeTrail.length-1].y)>2){
+    wakeTrail.push({x:tx,y:ty});if(wakeTrail.length>MAX_TRAIL)wakeTrail.shift();
+  }
+
+  const bx=cur.bargeX*w,by=cur.bargeY*h;
+  drawPhaseMarkers(sc.phases,w,h,cur.phaseIdx);
+  drawBarge(bx,by);
+  drawTowingWire(tx,ty,bx,by,cur.wireLen,cur.wireSag);
+  drawTugboat(tx,ty);
+  drawPropWash(tx,ty,cur);
+  drawInfoCard(tx,ty,cur);
+
+  // Legend
+  ctx.save();ctx.fillStyle='rgba(6,14,24,0.88)';ctx.strokeStyle='#2a2010';ctx.lineWidth=1;
+  ctx.beginPath();ctx.roundRect(10,h-68,175,60,6);ctx.fill();ctx.stroke();
+  ctx.fillStyle='rgba(230,160,80,0.8)';ctx.strokeStyle='#c08040';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(18,h-54);ctx.lineTo(28,h-54);ctx.quadraticCurveTo(32,h-50,28,h-46);ctx.lineTo(18,h-46);ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.fillStyle='#8ab0c0';ctx.font='10px Inter,sans-serif';ctx.textAlign='left';
+  ctx.fillText('Tugboat',34,h-47);
+  ctx.fillStyle='rgba(120,125,130,0.7)';ctx.strokeStyle='#8a90a0';ctx.lineWidth=1;
+  ctx.fillRect(18,h-40,14,6);ctx.strokeRect(18,h-40,14,6);
+  ctx.fillStyle='#8ab0c0';ctx.fillText('Barge (Heavy)',34,h-33);
+  ctx.strokeStyle='#90a060';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.moveTo(18,h-22);ctx.lineTo(32,h-22);ctx.stroke();
+  ctx.fillStyle='#c0a040';ctx.beginPath();ctx.moveTo(24,h-25);ctx.lineTo(28,h-22);ctx.lineTo(24,h-19);ctx.fill();
+  ctx.fillStyle='#8ab0c0';ctx.fillText('Tow Wire + Bridle',36,h-18);
+  ctx.restore();
+}
+
+/* ===== UI ===== */
+function updateUI(){
+  const cur=getInterpolated();
+  const sEl=document.getElementById('speedVal');
+  sEl.textContent=cur.speed.toFixed(1);
+  sEl.style.color=cur.speed>5?'#e8a050':cur.speed>2?'#50c8e8':'#3ee8a0';
+  document.getElementById('steerVal').textContent=cur.steer;
+  document.getElementById('progressFill').style.width=(progress*100)+'%';
+  document.getElementById('timeLabel').textContent=(progress*DURATION/1000).toFixed(1)+'s / '+(DURATION/1000).toFixed(0)+'s';
+  const track=document.getElementById('progressTrack');
+  track.querySelectorAll('.phase-tick').forEach(el=>el.remove());
+  scenarios[selected].phases.forEach((_,i)=>{const tick=document.createElement('div');tick.className='phase-tick'+(cur.phaseIdx>=i?' passed':'');tick.style.left=(i/scenarios[selected].phases.length*100)+'%';track.appendChild(tick);});
+}
+
+function buildGrid(){
+  const grid=document.getElementById('scenarioGrid');grid.innerHTML='';
+  scenarios.forEach((sc,i)=>{
+    const btn=document.createElement('button');btn.className='scenario-btn'+(i===selected?' active':'');
+    btn.innerHTML=`<span class="num">${sc.id}</span>${sc.shortTitle}`;
+    btn.onclick=()=>selectScenario(i);grid.appendChild(btn);
+  });
+}
+function selectScenario(idx){
+  selected=idx;resetSim();buildGrid();
+  const sc=scenarios[selected];
+  document.getElementById('scenarioTitle').textContent=sc.title;
+  document.getElementById('scenarioDesc').textContent=sc.description;
+  const tip=document.getElementById('tipBadge');
+  if(sc.tip){tip.style.display='block';tip.textContent=sc.tip;}else{tip.style.display='none';}
+  draw();updateUI();
+}
+function togglePlay(){
+  if(playing){playing=false;cancelAnimationFrame(animId);}
+  else{if(progress>=0.999)progress=0;playing=true;startTime=Date.now()-progress*DURATION;animate();}
+  updatePlayButton();
+}
+function resetSim(){playing=false;if(animId)cancelAnimationFrame(animId);progress=0;startTime=null;wakeTrail=[];updatePlayButton();draw();updateUI();}
+function updatePlayButton(){const btn=document.getElementById('btnPlay');btn.textContent=playing?'⏸':'▶';btn.className='btn-play'+(playing?' playing':'');}
+function seekProgress(e){const rect=e.currentTarget.getBoundingClientRect();progress=Math.max(0,Math.min(0.999,(e.clientX-rect.left)/rect.width));if(playing)startTime=Date.now()-progress*DURATION;draw();updateUI();}
+function animate(){if(!playing)return;const elapsed=Date.now()-startTime;progress=Math.min(elapsed/DURATION,0.999);draw();updateUI();if(progress>=0.999){playing=false;updatePlayButton();return;}animId=requestAnimationFrame(animate);}
+function init(){buildGrid();selectScenario(0);}
+init();
+</script>
+</body>
+</html>
